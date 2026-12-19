@@ -85,14 +85,15 @@ rm -rf "$GLOBDIR"
 
 # ── leak report ─────────────────────────────────────────────────────────────
 #
-# Runs one representative invocation under valgrind and REPORTS what it finds.
-# It never changes the pass/fail count. A leak is something to look at, not a
-# reason to refuse your work — but you should see it, because a program that
-# leaks is a program that will eventually be killed by the machine it runs on.
+# Runs one representative invocation under valgrind. Memory your own code lost is
+# a FAIL, nothing lost is a PASS: a program that leaks is a program that will
+# eventually be killed by the machine it runs on, and f05 taught you to look.
 #
 # Leaks are split by whose code lost the memory. A loss record whose stack
-# names one of your own .c files is yours. One that lives entirely inside
-# SDL, Mesa or glibc is not, and there is nothing for you to fix there.
+# names one of your own .c files is yours. One that lives entirely inside a
+# library (glibc, say) is not, and there is nothing for you to fix there.
+# Memory still reachable when the program exits is not a loss. Without
+# valgrind there is nothing to measure: a NOTE, neither a pass nor a fail.
 
 leak_report() {
     local label="$1"; shift
@@ -100,7 +101,7 @@ leak_report() {
     local mine=0 theirs=0 rec frames
 
     if ! command -v valgrind >/dev/null 2>&1; then
-        printf "  ${C_BOLD}NOTE${C_RESET}  %s: valgrind is not installed, skipping\n" "$label"
+        printf "  ${C_BOLD}NOTE${C_RESET}  %s: valgrind is not installed, so the leak check was skipped\n" "$label"
         return 0
     fi
 
@@ -108,7 +109,7 @@ leak_report() {
              --error-exitcode=0 --log-file="$log" "$@" >/dev/null 2>&1
 
     if [[ ! -s "$log" ]]; then
-        printf "  ${C_BOLD}NOTE${C_RESET}  %s: valgrind produced no output\n" "$label"
+        printf "  ${C_BOLD}NOTE${C_RESET}  %s: valgrind produced no output, so the leak check was skipped\n" "$label"
         return 0
     fi
 
@@ -127,7 +128,7 @@ leak_report() {
         if (( owned )); then
             mine=$((mine + 1))
             if (( mine == 1 )); then
-                printf "  ${C_RED}LEAK${C_RESET}  %s — memory lost by your code:\n" "$label"
+                printf "  ${C_RED}FAIL${C_RESET}  %s — memory lost by your code:\n" "$label"
             fi
             grep -E 'bytes in [0-9,]+ blocks are (definitely|indirectly)' <<<"$frames" \
                 | sed 's/^==[0-9]*== /        /'
@@ -140,55 +141,24 @@ leak_report() {
     done < <(grep -nE 'bytes in [0-9,]+ blocks are (definitely|indirectly) lost' "$log" | cut -d: -f1)
 
     if (( mine == 0 )); then
-        printf "  ${C_GREEN}OK${C_RESET}    %s — no memory lost by your code" "$label"
+        printf "  ${C_GREEN}PASS${C_RESET}  %s — no memory lost by your code" "$label"
         if (( theirs > 0 )); then
             printf ' (%d leak(s) inside libraries you did not write)' "$theirs"
         fi
         printf '\n'
+        pass_count=$((pass_count + 1))
     else
-        printf '        this does not fail the tester — fix it anyway\n'
+        printf '        free it, then run the tester again (valgrind --leak-check=full shows the whole story)\n'
+        fail_count=$((fail_count + 1))
     fi
     rm -f "$log"
     return 0
 }
 
-# The graphical chapters run until you quit them, and a program killed
-# mid-loop reports everything it has not freed yet as "lost" -- which would be
-# a lie. So this starts a virtual display, lets the program run, sends it a
-# 'q', and measures the clean exit.
-leak_report_gui() {
-    local label="$1"; shift
-    if ! command -v valgrind >/dev/null 2>&1; then
-        printf "  ${C_BOLD}NOTE${C_RESET}  %s: valgrind is not installed, skipping\n" "$label"
-        return 0
-    fi
-    if ! command -v xvfb-run >/dev/null 2>&1 || ! command -v xte >/dev/null 2>&1; then
-        printf "  ${C_BOLD}NOTE${C_RESET}  %s: needs xvfb-run and xte for a clean exit, skipping\n" "$label"
-        return 0
-    fi
-    printf "  ${C_BOLD}....${C_RESET}  %s: running under valgrind, this takes a minute\n" "$label"
-    local inner="${WORK_DIR:-/tmp}/leak_gui.$$.sh"
-    {
-        echo "C_GREEN=\"${C_GREEN}\"; C_RED=\"${C_RED}\"; C_BOLD=\"${C_BOLD}\"; C_RESET=\"${C_RESET}\""
-        echo "WORK_DIR=\"${WORK_DIR:-/tmp}\""
-        declare -f leak_report
-        echo '( sleep 12; xte "key q" 2>/dev/null; sleep 5; xte "key q" 2>/dev/null ) &'
-        printf 'leak_report %q' "$label"
-        printf ' %q' "$@"
-        printf '\n'
-    } > "$inner"
-    timeout 240 xvfb-run -a bash "$inner"
-    local rc=$?
-    rm -f "$inner"
-    if (( rc == 124 )); then
-        printf "  ${C_BOLD}NOTE${C_RESET}  %s: the program never exited, so there is nothing honest to measure\n" "$label"
-        printf "        (a program killed mid-loop reports everything it holds as lost)\n"
-    fi
-    return 0
-}
-
 echo
-printf 'echo hi\ncd /tmp\npwd\n' | leak_report "c07shell" ./c07shell
+# Fed through process substitution, not a pipe: the right side of a pipe is a
+# subshell, and the pass/fail count leak_report adds would be lost with it.
+leak_report "c07shell" ./c07shell < <(printf 'echo hi\ncd /tmp\npwd\n')
 
 echo
 echo "$pass_count passed, $fail_count failed"
