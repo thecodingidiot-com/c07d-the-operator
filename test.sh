@@ -56,14 +56,15 @@ run_case "nonexistent command"     $'nosuchcommand123\n' status_only
 
 # --- checkpoint C: pipes and redirections ------------------------------------
 
+# "echo ---" tells output that reached the file from output that stayed on stdout
 WORKDIR=$(mktemp -d)
 run_case "2-stage pipe"           $'echo hello | tr a-z A-Z\n'
 run_case "3-stage pipe"           $'printf "b\\na\\nc\\n" | sort | tr a-z A-Z\n'
-run_case "redirect out"           "echo redirected > $WORKDIR/out.txt\ncat $WORKDIR/out.txt\n"
-run_case "redirect append"        "echo one > $WORKDIR/app.txt\necho two >> $WORKDIR/app.txt\ncat $WORKDIR/app.txt\n"
-run_case "redirect in"            "printf 'hello from file\\n' > $WORKDIR/in.txt\ncat < $WORKDIR/in.txt\n"
+run_case "redirect out"           "echo redirected > $WORKDIR/out.txt"$'\n'"echo ---"$'\n'"cat $WORKDIR/out.txt"$'\n'
+run_case "redirect append"        "echo one > $WORKDIR/app.txt"$'\n'"echo two >> $WORKDIR/app.txt"$'\n'"echo ---"$'\n'"cat $WORKDIR/app.txt"$'\n'
+run_case "redirect in"            "printf 'hello from file\\n' > $WORKDIR/in.txt"$'\n'"echo ---"$'\n'"cat < $WORKDIR/in.txt"$'\n'
 run_case "heredoc"                $'cat << EOF\nline one\nline two\nEOF\n'
-run_case "pipe combined with redirect" "echo hi | tr a-z A-Z > $WORKDIR/combo.txt\ncat $WORKDIR/combo.txt\n"
+run_case "pipe combined with redirect" "echo hi | tr a-z A-Z > $WORKDIR/combo.txt"$'\n'"echo ---"$'\n'"cat $WORKDIR/combo.txt"$'\n'
 rm -rf "$WORKDIR"
 
 # --- checkpoint D: env, expansion, &&/||, subshells, wildcards ---------------
@@ -80,7 +81,7 @@ run_case "subshell cd does not affect parent" $'(cd /tmp)\npwd\n'
 
 GLOBDIR=$(mktemp -d)
 touch "$GLOBDIR/a.txt" "$GLOBDIR/b.txt"
-run_case "wildcard expansion" "ls $GLOBDIR/*.txt | sort\n"
+run_case "wildcard expansion" "ls $GLOBDIR/*.txt | sort"$'\n'
 rm -rf "$GLOBDIR"
 
 # ── leak report ─────────────────────────────────────────────────────────────
