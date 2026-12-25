@@ -77,6 +77,8 @@ run_case "&& skips right side on failure" $'false && echo yes\n'
 run_case "|| skips right side on success" $'true || echo no\n'
 run_case "|| runs right side on failure" $'false || echo no\n'
 run_case "subshell cd does not affect parent" $'(cd /tmp)\npwd\n'
+run_case "heredoc before a pipe"  $'cat << EOF | grep one\nline one\nline two\nEOF\n'
+run_case "heredoc of a skipped command" $'false && cat << EOF\necho body\nEOF\necho done\n'
 
 GLOBDIR=$(mktemp -d)
 touch "$GLOBDIR/a.txt" "$GLOBDIR/b.txt"

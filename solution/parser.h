@@ -16,6 +16,7 @@ typedef struct s_redir
 {
     t_tok_type      type;
     char            *target;
+    int             fd;       /* heredoc only: the collected body */
     struct s_redir  *next;
 }   t_redir;
 

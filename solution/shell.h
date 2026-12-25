@@ -18,5 +18,7 @@ int     run_builtin(t_shell *sh, char **argv);
 
 /* exec.c */
 int     exec_node(t_shell *sh, t_node *node);
+void    collect_heredocs(t_node *node);
+void    close_heredocs(t_node *node);
 
 #endif
