@@ -242,8 +242,8 @@ static int  tci_print_signed(int n, t_fmt *f)
     }
     /* build digits in reverse order, then flip */
     len = 0;
-    if (val == 0)
-        buf[len++] = '0';
+    if (val == 0 && !(f->has_precision && f->precision == 0))
+        buf[len++] = '0';   /* "%.0d" with 0 prints no digits */
     while (val > 0) {
         buf[len++] = "0123456789"[val % 10];
         val /= 10;
@@ -320,7 +320,7 @@ static int  tci_print_unsigned(unsigned int n, const char *base, t_fmt *f)
         prefix_len = (int)tci_strlen(prefix);
     }
     len = 0;
-    if (val == 0)
+    if (val == 0 && !(f->has_precision && f->precision == 0))
         buf[len++] = base[0];
     while (val > 0) {
         buf[len++] = base[val % blen];
@@ -474,6 +474,8 @@ int     tci_printf(const char *fmt, ...)
         if (fmt[i] == '%' && fmt[i + 1]) {
             i++;                                        /* skip '%'            */
             i = parse_fmt(fmt, i, &f, &args);          /* parse modifiers     */
+            if (!fmt[i])                               /* "%5": string ended  */
+                break;                                 /* inside a specifier  */
             count += dispatch_fmt(fmt[i], &args, &f);  /* write converted arg */
         } else {
             count += tci_putchar_fd(fmt[i], 1);         /* literal character   */

@@ -83,6 +83,28 @@ touch "$GLOBDIR/a.txt" "$GLOBDIR/b.txt"
 run_case "wildcard expansion" "ls $GLOBDIR/*.txt | sort\n"
 rm -rf "$GLOBDIR"
 
+# ── libtci: a zero with precision 0 ─────────────────────────────────────────
+
+printf_dir=$(mktemp -d)
+cat > "$printf_dir/zero.c" <<'EOC'
+#include "libtci.h"
+
+int main(void)
+{
+    tci_printf("%.0d|%5.0x|\n", 0, 0u);
+    return (0);
+}
+EOC
+gcc -I libtci "$printf_dir/zero.c" libtci/libtci.a -o "$printf_dir/zero"
+if [[ "$("$printf_dir/zero")" == "|     |" ]]; then
+    echo "PASS  tci_printf prints no digits for a zero with precision 0"
+    pass_count=$((pass_count + 1))
+else
+    echo "FAIL  tci_printf prints no digits for a zero with precision 0"
+    fail_count=$((fail_count + 1))
+fi
+rm -rf "$printf_dir"
+
 # ── leak report ─────────────────────────────────────────────────────────────
 #
 # Runs one representative invocation under valgrind. Memory your own code lost is
