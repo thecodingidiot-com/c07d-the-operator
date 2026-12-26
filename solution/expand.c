@@ -53,7 +53,31 @@ static int is_ident_char(char c)
     return (tci_isalnum((unsigned char)c) || c == '_');
 }
 
-/* $VAR / $? substitution -- everything else in `word` is copied verbatim. */
+/* A quoted character has to stay itself. glob() reads `\*` as a plain star,
+ * so mark the ones it would act on; expand_wildcards takes the marks off. */
+static void buf_push_quoted(t_buf *b, char c)
+{
+    if (tci_strchr("*?[]-!^\\", c))
+        buf_push(b, '\\');
+    buf_push(b, c);
+}
+
+/* A variable's value: inside double quotes it is quoted text like the rest.
+ * Unquoted, its wildcards still work, but its backslashes are only
+ * backslashes. */
+static void buf_push_value(t_buf *b, char const *s, char quote)
+{
+    while (s && *s) {
+        if (quote || *s == '\\')
+            buf_push_quoted(b, *s);
+        else
+            buf_push(b, *s);
+        s++;
+    }
+}
+
+/* One word, as typed: $VAR and $? are replaced everywhere but inside single
+ * quotes, and the quotes come off. */
 static char *expand_word(t_shell *sh, char const *word)
 {
     t_buf   buf;
@@ -62,16 +86,25 @@ static char *expand_word(t_shell *sh, char const *word)
     char    name[256];
     int     nlen;
     char    status_str[16];
+    char    quote;      /* the quote we are inside, or 0 */
 
     buf_init(&buf);
+    quote = 0;
     i = 0;
     while (word[i]) {
-        if (word[i] == '$' && word[i + 1] == '?') {
+        if (!quote && (word[i] == '\'' || word[i] == '"'))
+            quote = word[i++];
+        else if (word[i] == quote) {
+            quote = 0;
+            i++;
+        }
+        else if (quote != '\'' && word[i] == '$' && word[i + 1] == '?') {
             snprintf(status_str, sizeof(status_str), "%d", sh->last_status);
             buf_push_str(&buf, status_str);
             i += 2;
         }
-        else if (word[i] == '$' && is_ident_start(word[i + 1])) {
+        else if (quote != '\'' && word[i] == '$'
+            && is_ident_start(word[i + 1])) {
             i++;
             start = i;
             while (is_ident_char(word[i]))
@@ -80,12 +113,17 @@ static char *expand_word(t_shell *sh, char const *word)
             if (nlen >= (int)sizeof(name))
                 nlen = sizeof(name) - 1;
             tci_strlcpy(name, word + start, nlen + 1);
-            buf_push_str(&buf, envp_get(sh->envp, name));
+            buf_push_value(&buf, envp_get(sh->envp, name), quote);
         }
-        else {
-            buf_push(&buf, word[i]);
-            i++;
+        else if (word[i] == '\\' && word[i + 1] && (!quote
+                || (quote == '"' && tci_strchr("\"\\$`", word[i + 1])))) {
+            buf_push_quoted(&buf, word[i + 1]);
+            i += 2;
         }
+        else if (quote)
+            buf_push_quoted(&buf, word[i++]);
+        else
+            buf_push(&buf, word[i++]);
     }
     return (buf.data);
 }
@@ -146,11 +184,28 @@ static void wbuf_push(t_wbuf *b, char *s)
 static int has_glob_char(char const *s)
 {
     while (*s) {
-        if (*s == '*' || *s == '?' || *s == '[')
+        if (*s == '\\' && s[1])
+            s++;
+        else if (*s == '*' || *s == '?' || *s == '[')
             return (1);
         s++;
     }
     return (0);
+}
+
+/* The word without the marks buf_push_quoted left in it. */
+static char *unmark(char const *s)
+{
+    t_buf   buf;
+
+    buf_init(&buf);
+    while (*s) {
+        if (*s == '\\' && s[1])
+            s++;
+        buf_push(&buf, *s);
+        s++;
+    }
+    return (buf.data);
 }
 
 /* No match keeps the pattern literal (bash's default, non-nullglob
@@ -175,7 +230,7 @@ char **expand_wildcards(char **argv)
             globfree(&g);
         }
         else
-            wbuf_push(&out, tci_strdup(argv[i]));
+            wbuf_push(&out, unmark(argv[i]));
         i++;
     }
     return (out.data);

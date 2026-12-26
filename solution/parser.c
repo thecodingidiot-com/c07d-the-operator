@@ -63,13 +63,14 @@ static void append_redir(t_redir **head, t_redir **tail, t_redir *r)
     *tail = r;
 }
 
-static t_node *new_cmd_node(char **argv, t_redir *redirs)
+static t_node *new_cmd_node(char **argv, char **raw, t_redir *redirs)
 {
     t_node *node;
 
     node = tci_calloc(1, sizeof(t_node));
     node->type = NODE_CMD;
     node->argv = argv;
+    node->raw = raw;
     node->redirs = redirs;
     return (node);
 }
@@ -92,15 +93,18 @@ static t_node *new_binary_node(t_node_type type, t_node *left, t_node *right)
 static t_node *parse_simple_command(t_token **cur)
 {
     t_argbuf    args;
+    t_argbuf    raw;
     t_redir     *rhead;
     t_redir     *rtail;
 
     argbuf_init(&args);
+    argbuf_init(&raw);
     rhead = NULL;
     rtail = NULL;
     while (*cur && ((*cur)->type == TOK_WORD || is_redir_tok((*cur)->type))) {
         if ((*cur)->type == TOK_WORD) {
             argbuf_push(&args, tci_strdup((*cur)->value));
+            argbuf_push(&raw, tci_strdup((*cur)->raw));
             *cur = (*cur)->next;
         }
         else {
@@ -112,7 +116,7 @@ static t_node *parse_simple_command(t_token **cur)
     }
     if (args.len == 0 && !rhead)
         return (NULL);
-    return (new_cmd_node(args.data, rhead));
+    return (new_cmd_node(args.data, raw.data, rhead));
 }
 
 static t_node   *parse_and_or(t_token **cur);
@@ -212,9 +216,11 @@ void free_node(t_node *node)
         i = 0;
         while (node->argv && node->argv[i]) {
             free(node->argv[i]);
+            free(node->raw[i]);
             i++;
         }
         free(node->argv);
+        free(node->raw);
         free_redirs(node->redirs);
     }
     free_node(node->left);

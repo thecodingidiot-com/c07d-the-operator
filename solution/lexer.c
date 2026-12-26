@@ -138,6 +138,7 @@ t_token *lex(char const *line)
     t_token *tail;
     t_token *tok;
     int     i;
+    int     start;
     t_buf   buf;
 
     head = NULL;
@@ -152,12 +153,14 @@ t_token *lex(char const *line)
             tok = lex_operator(line, &i);
         else {
             buf_init(&buf);
+            start = i;
             if (lex_word(line, &i, &buf) != 0) {
                 free(buf.data);
                 free_tokens(head);
                 return (NULL);
             }
             tok = new_token(TOK_WORD, buf.data);
+            tok->raw = tci_strndup(line + start, i - start);
         }
         append(&head, &tail, tok);
     }
@@ -171,6 +174,7 @@ void free_tokens(t_token *tokens)
     while (tokens) {
         next = tokens->next;
         free(tokens->value);
+        free(tokens->raw);
         free(tokens);
         tokens = next;
     }

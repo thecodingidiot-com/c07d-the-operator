@@ -19,6 +19,7 @@ typedef struct s_token
 {
     t_tok_type      type;
     char            *value;
+    char            *raw;    /* TOK_WORD only: as typed, quotes and all */
     struct s_token  *next;
 }   t_token;
 

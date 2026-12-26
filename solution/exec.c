@@ -223,7 +223,7 @@ static int exec_cmd(t_shell *sh, t_node *node)
     char    **globbed;
     int     status;
 
-    expanded = expand_argv(sh, node->argv);
+    expanded = expand_argv(sh, node->raw);
     globbed = expand_wildcards(expanded);
     free_expanded(expanded);
     if (is_builtin(globbed[0]))
