@@ -57,9 +57,9 @@ static void run_line(t_shell *sh, char const *line)
  * process instead of just a running foreground command. SA_RESTART means
  * the interrupted read() inside tci_getline just resumes automatically --
  * the handler's own job is only to print a fresh line, not to make the
- * main loop treat the interruption as EOF. Each command's own child resets
- * SIGINT back to the default disposition before exec (see exec.c) so the
- * program actually running in the foreground still dies normally. */
+ * main loop treat the interruption as EOF. A command's child resets both
+ * signals before exec (see exec.c). exec would reset the caught SIGINT by
+ * itself; the ignored SIGQUIT it would pass on. */
 static void sigint_handler(int sig)
 {
     (void)sig;
