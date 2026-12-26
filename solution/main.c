@@ -63,7 +63,8 @@ static void run_line(t_shell *sh, char const *line)
 static void sigint_handler(int sig)
 {
     (void)sig;
-    write(STDOUT_FILENO, "\n", 1);
+    if (write(STDOUT_FILENO, "\n", 1) < 0)
+        return;     /* only a fresh line: nothing to do if it fails */
 }
 
 static void setup_signals(void)

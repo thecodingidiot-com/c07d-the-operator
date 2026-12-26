@@ -37,13 +37,40 @@ static int  tci_print_unsigned(unsigned int n, const char *base, t_fmt *f);
 static int  parse_fmt(const char *fmt, int i, t_fmt *f, va_list *args);
 static int  dispatch_fmt(char spec, va_list *args, t_fmt *f);
 
+/* set by tci_write() when a write fails; tci_printf() then returns -1 */
+static int  write_failed;
+
+/*
+ * tci_write — send len bytes to fd.  Every write in this file goes through it.
+ *
+ * write() may send fewer bytes than asked, so it is called again for the rest.
+ * A failure is recorded in write_failed, not returned: the helpers go on
+ * counting, nothing more is sent, and tci_printf looks once, at the end.
+ * Returns len, so the callers can add it to their count.
+ */
+static int  tci_write(int fd, const char *buf, int len)
+{
+    ssize_t  n;
+    int      sent;
+
+    sent = 0;
+    while (!write_failed && sent < len) {
+        n = write(fd, buf + sent, len - sent);
+        if (n <= 0)
+            write_failed = 1;
+        else
+            sent += (int)n;
+    }
+    return (len);
+}
+
 /*
  * tci_putchar_fd — write one character to fd.
  * Returns 1 (bytes written) so callers can accumulate the total count.
  */
 static int  tci_putchar_fd(char c, int fd)
 {
-    write(fd, &c, 1);
+    tci_write(fd, &c, 1);
     return (1);
 }
 
@@ -59,7 +86,7 @@ static int  tci_putstr_fd(char *s, int fd)
     if (!s)
         return (tci_putstr_fd("(null)", fd));
     len = (int)tci_strlen(s);
-    write(fd, s, len);
+    tci_write(fd, s, len);
     return (len);
 }
 
@@ -98,7 +125,7 @@ static int  tci_putnbr_base(unsigned long n, const char *base, int fd)
         buf[len - 1 - i] = tmp;
         i++;
     }
-    write(fd, buf, len);
+    tci_write(fd, buf, len);
     return (len);
 }
 
@@ -113,7 +140,7 @@ static int  pad_chars(char c, int n, int fd)
 
     i = 0;
     while (i < n) {
-        write(fd, &c, 1);
+        tci_write(fd, &c, 1);
         i++;
     }
     return (n > 0 ? n : 0);
@@ -170,7 +197,7 @@ static int  tci_print_str(char *s, t_fmt *f)
     count = 0;
     if (!f->minus)
         count += pad_chars(' ', pad, 1);
-    count += (int)write(1, s, slen); /* write exactly slen bytes */
+    count += tci_write(1, s, slen); /* write exactly slen bytes */
     if (f->minus)
         count += pad_chars(' ', pad, 1);
     return (count);
@@ -192,7 +219,7 @@ static int  tci_print_ptr(void *ptr)
 
     if (!ptr)
         return (tci_putstr_fd("(nil)", 1));
-    count = (int)write(1, "0x", 2);
+    count = tci_write(1, "0x", 2);
     count += tci_putnbr_base((uintptr_t)ptr, "0123456789abcdef", 1);
     return (count);
 }
@@ -242,8 +269,8 @@ static int  tci_print_signed(int n, t_fmt *f)
     }
     /* build digits in reverse order, then flip */
     len = 0;
-    if (val == 0)
-        buf[len++] = '0';
+    if (val == 0 && !(f->has_precision && f->precision == 0))
+        buf[len++] = '0';   /* "%.0d" with 0 prints no digits */
     while (val > 0) {
         buf[len++] = "0123456789"[val % 10];
         val /= 10;
@@ -268,7 +295,7 @@ static int  tci_print_signed(int n, t_fmt *f)
     if (!f->minus && f->zero && !f->has_precision)
         count += pad_chars('0', pad, 1);    /* zero-pad after sign */
     count += pad_chars('0', prec_pad, 1);   /* precision zero-fill */
-    count += (int)write(1, buf, len);
+    count += tci_write(1, buf, len);
     if (f->minus)
         count += pad_chars(' ', pad, 1);    /* trailing spaces for left-align */
     return (count);
@@ -320,7 +347,7 @@ static int  tci_print_unsigned(unsigned int n, const char *base, t_fmt *f)
         prefix_len = (int)tci_strlen(prefix);
     }
     len = 0;
-    if (val == 0)
+    if (val == 0 && !(f->has_precision && f->precision == 0))
         buf[len++] = base[0];
     while (val > 0) {
         buf[len++] = base[val % blen];
@@ -342,11 +369,11 @@ static int  tci_print_unsigned(unsigned int n, const char *base, t_fmt *f)
     if (!f->minus && !(f->zero && !f->has_precision))
         count += pad_chars(' ', pad, 1);
     if (prefix_len)
-        count += (int)write(1, prefix, prefix_len);  /* "0x"/"0X" after spaces */
+        count += tci_write(1, prefix, prefix_len);  /* "0x"/"0X" after spaces */
     if (!f->minus && f->zero && !f->has_precision)
         count += pad_chars('0', pad, 1);    /* zero-pad after prefix */
     count += pad_chars('0', prec_pad, 1);
-    count += (int)write(1, buf, len);
+    count += tci_write(1, buf, len);
     if (f->minus)
         count += pad_chars(' ', pad, 1);
     return (count);
@@ -458,7 +485,8 @@ static int  dispatch_fmt(char spec, va_list *args, t_fmt *f)
  *   - A '%' at the very end of the string (no following character) is written
  *     as a literal '%' — the loop's else branch handles it.
  *
- * Returns the total number of characters written, matching libc printf.
+ * Returns the total number of characters written, or -1 if a write failed,
+ * matching libc printf.
  */
 int     tci_printf(const char *fmt, ...)
 {
@@ -468,12 +496,15 @@ int     tci_printf(const char *fmt, ...)
     t_fmt    f;
 
     va_start(args, fmt);
+    write_failed = 0;
     count = 0;
     i = 0;
     while (fmt[i]) {
         if (fmt[i] == '%' && fmt[i + 1]) {
             i++;                                        /* skip '%'            */
             i = parse_fmt(fmt, i, &f, &args);          /* parse modifiers     */
+            if (!fmt[i])                               /* "%5": string ended  */
+                break;                                 /* inside a specifier  */
             count += dispatch_fmt(fmt[i], &args, &f);  /* write converted arg */
         } else {
             count += tci_putchar_fd(fmt[i], 1);         /* literal character   */
@@ -481,5 +512,7 @@ int     tci_printf(const char *fmt, ...)
         i++;
     }
     va_end(args);
+    if (write_failed)
+        return (-1);
     return (count);
 }

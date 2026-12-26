@@ -53,7 +53,8 @@ static int resolve_heredoc(char const *delim)
             free(line);
             break;
         }
-        write(fd[1], line, tci_strlen(line));
+        if (write(fd[1], line, tci_strlen(line)) < 0)
+            perror("c07shell: heredoc");
         free(line);
     }
     close(fd[1]);
