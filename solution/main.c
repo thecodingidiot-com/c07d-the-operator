@@ -47,7 +47,9 @@ static void run_line(t_shell *sh, char const *line)
         sh->last_status = 2;
         return;
     }
+    collect_heredocs(root);
     sh->last_status = exec_node(sh, root);
+    close_heredocs(root);
     free_node(root);
     free_tokens(tokens);
 }

@@ -34,8 +34,8 @@ static int heredoc_line_matches(char const *line, char const *delim)
 }
 
 /* Reads from the shell's OWN stdin until a line exactly matches `delim`,
- * collecting the text into a fresh pipe. This MUST run before any fork()
- * for this command: tci_getline() keeps a per-fd read-ahead buffer, and
+ * collecting the text into a fresh pipe. This MUST run before any fork():
+ * tci_getline() keeps a per-fd read-ahead buffer, and
  * that buffer is duplicated (not shared) across a fork -- collecting the
  * heredoc body in a child left the parent's own copy of the buffer still
  * holding the same bytes, so the main loop re-read and re-executed the
@@ -60,6 +60,36 @@ static int resolve_heredoc(char const *delim)
     return (fd[0]);
 }
 
+/* A heredoc body is the script's next lines, so every body on a line is read
+ * as soon as the line is parsed, in the parent: `cat << EOF | wc` runs cat in
+ * a child, and `false && cat << EOF` never runs it, but both have a body to
+ * take off the script. */
+void collect_heredocs(t_node *node)
+{
+    t_redir *r;
+
+    if (!node)
+        return;
+    for (r = node->redirs; r; r = r->next)
+        if (r->type == TOK_HEREDOC)
+            r->fd = resolve_heredoc(r->target);
+    collect_heredocs(node->left);
+    collect_heredocs(node->right);
+}
+
+void close_heredocs(t_node *node)
+{
+    t_redir *r;
+
+    if (!node)
+        return;
+    for (r = node->redirs; r; r = r->next)
+        if (r->type == TOK_HEREDOC)
+            close(r->fd);
+    close_heredocs(node->left);
+    close_heredocs(node->right);
+}
+
 static int target_fd(t_tok_type type)
 {
     if (type == TOK_REDIR_IN || type == TOK_HEREDOC)
@@ -67,10 +97,8 @@ static int target_fd(t_tok_type type)
     return (STDOUT_FILENO);
 }
 
-/* All the actual I/O (opening files, reading heredoc bodies) happens here,
- * in whichever process calls this -- always before any fork() for this
- * command, so a forked child only ever needs to dup2() already-open fds
- * it inherited, never perform blocking reads of its own. */
+/* Files are opened here, in whichever process calls this, before the command
+ * runs; a heredoc's body is already in its pipe (see collect_heredocs). */
 static int resolve_redirs(t_redir *redirs, t_resolved *out, int *count)
 {
     int fd;
@@ -78,7 +106,7 @@ static int resolve_redirs(t_redir *redirs, t_resolved *out, int *count)
     *count = 0;
     while (redirs) {
         if (redirs->type == TOK_HEREDOC)
-            fd = resolve_heredoc(redirs->target);
+            fd = dup(redirs->fd);
         else if (redirs->type == TOK_REDIR_IN)
             fd = open(redirs->target, O_RDONLY);
         else if (redirs->type == TOK_REDIR_APPEND)
