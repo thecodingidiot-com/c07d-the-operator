@@ -84,7 +84,18 @@ run_case "heredoc of a skipped command" $'false && cat << EOF\necho body\nEOF\ne
 GLOBDIR=$(mktemp -d)
 touch "$GLOBDIR/a.txt" "$GLOBDIR/b.txt"
 run_case "wildcard expansion" "ls $GLOBDIR/*.txt | sort"$'\n'
+run_case "a quoted wildcard stays literal" "cd $GLOBDIR"$'\n'"echo '*.txt' \"?.txt\" \\*.txt *.txt"$'\n'
+run_case "double quotes keep a value from globbing" "cd $GLOBDIR"$'\n'"export X='*.txt'"$'\n'"echo \"\$X\" \$X"$'\n'
+touch "$GLOBDIR/b"
+run_case "a quoted - in brackets is not a range" "cd $GLOBDIR"$'\n'"echo [a'-'c] [a-c]"$'\n'
 rm -rf "$GLOBDIR"
+
+# what was quoted stays quoted until expansion has had its turn
+run_case "single quotes keep \$ literal"     $'echo \'$HOME\'\n'
+run_case "double quotes expand \$"           $'export X=val\necho "$X in quotes"\n'
+run_case "a backslash keeps \$ literal"      $'export X=val\necho \\$X "\\$X"\n'
+run_case "three kinds of quoting in one word" $'export X=val\necho a\'$X\'b"$X"\n'
+run_case "a variable name stops at a quote"  $'export X=val\necho "$X"b $X\'c\'\n'
 
 # ── libtci: a zero with precision 0 ─────────────────────────────────────────
 

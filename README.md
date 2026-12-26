@@ -32,7 +32,9 @@ this part of the arc (assumes c07a/b/c are already done):
   inherited, never a bare pointer into `environ`. `export NAME=VALUE`,
   `export NAME`, `unset NAME`, and `env` all operate on this owned copy.
 - `$VAR` and `$?` expand to their values in every command's arguments,
-  once per command, before execution.
+  once per command, before execution. Not inside single quotes, and not
+  after a backslash. Quotes come off after expansion, and a quoted
+  wildcard is just a character.
 - The shell survives its own Ctrl+C (`SIGINT`) — only the foreground
   child dies, restored to default disposition right before it execs.
   `SIGQUIT` is ignored at the shell prompt, matching bash.

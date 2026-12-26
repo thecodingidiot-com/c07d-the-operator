@@ -24,6 +24,7 @@ typedef struct s_node
 {
     t_node_type     type;
     char            **argv;    /* NODE_CMD only */
+    char            **raw;     /* NODE_CMD only: argv as typed */
     t_redir         *redirs;   /* NODE_CMD only */
     struct s_node   *left;
     struct s_node   *right;
